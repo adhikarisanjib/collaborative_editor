@@ -1,0 +1,65 @@
+{% extends "editor/base.html" %}
+
+{% block title %} Document {% endblock title %}
+
+{% block content %}
+
+<div class="container d-flex flex-column">
+
+    {% if document %}
+
+        <h2>{{ document.title }}</h2> <small>{{request.user.username}}</small>
+        <textarea id="id-editor" class="px-2 py-2 d-flex rounded">{{ document.content }}</textarea>
+
+    {% else %}
+
+        <p>No documents found.</p>
+
+    {% endif %}
+
+</div>
+
+<script>
+    "{% if request.user.is_authenticated and request.user in document.users.all %}"
+
+    const editor = document.getElementById('id-editor');
+
+    const documentId = "{{ document.id }}";
+    const room_name = `room_${documentId}`;
+    // console.log(room_name);
+
+    const socket = new WebSocket(
+        'ws://'
+        + window.location.host
+        + '/ws/editor/'
+        + room_name
+        + '/'
+    );
+
+    socket.onmessage = function(e) {
+        const data = JSON.parse(e.data);
+        if (data.type === 'updated_content') {
+            editor.value = data.message;
+        }
+    };
+
+    socket.onopen = function(e) {
+        console.log('Socket opened.');
+    };
+
+    socket.onclose = function(e) {
+        console.error('Socket closed.');
+    };
+
+    editor.addEventListener('input', function(e) {
+        let content = editor.value;
+        socket.send(JSON.stringify({
+            'type': 'update',
+            'message': content
+        }));
+    });
+
+    "{% endif %}"
+</script>
+
+{% endblock content %}

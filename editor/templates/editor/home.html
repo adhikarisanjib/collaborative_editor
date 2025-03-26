@@ -1,0 +1,24 @@
+{% extends "editor/base.html" %}
+
+{% block title %} Home {% endblock title %}
+
+{% block content %}
+
+<div class="container">
+    <h2>Documents</h2>
+
+    {% if documents %}
+
+        {% for document in documents %}
+        <a href="{% url 'document' id=document.id %}">{{ document.title }}</a>
+        {% endfor %}
+
+    {% else %}
+
+        <p>No documents found.</p>
+
+    {% endif %}
+
+</div>
+
+{% endblock content %}
