@@ -5,3 +5,4 @@ venv/
 .env
 .env.sh
 db.sqlite3
+celerybeat-schedule
