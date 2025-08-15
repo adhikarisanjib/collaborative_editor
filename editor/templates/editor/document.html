@@ -3,18 +3,15 @@
 {% block title %} Document {% endblock title %}
 
 {% block content %}
-
 <div class="container d-flex flex-column">
 
     {% if document %}
-
-        <h2>{{ document.title }}</h2> <small>{{request.user.username}}</small>
-        <textarea id="id-editor" class="px-2 py-2 d-flex rounded" rows="10">{{ document.content }}</textarea>
-
+        <h2>{{ document.title }}</h2> <small>{{ request.user.username }}</small>
+        <div id="id-editor" class="px-2 py-2 d-flex rounded border" contenteditable="true" style="min-height: 200px;">
+            {{ document.content|safe }}
+        </div>
     {% else %}
-
         <p>No documents found.</p>
-
     {% endif %}
 
 </div>
@@ -24,17 +21,11 @@
 
     const editor = document.getElementById('id-editor');
     const username = "{{ request.user.username }}";
-
     const documentId = "{{ document.id }}";
     const room_name = `room_${documentId}`;
-    // console.log(room_name);
 
     const socket = new WebSocket(
-        'ws://'
-        + window.location.host
-        + '/ws/editor/'
-        + room_name
-        + '/'
+        'ws://' + window.location.host + '/ws/editor/' + room_name + '/'
     );
 
     socket.onopen = function(e) {
@@ -45,44 +36,14 @@
         console.error('Socket closed.');
     };
 
-    let lastCursorPosition = 0;
-    let lastContent = editor.value;
-    let lastSelection = "";
-
-    // socket.onmessage = function(e) {
-    //     const data = JSON.parse(e.data);
-
-    //     if (data.type === 'updated_content') {
-    //         if (data.username === username) {
-    //             return;
-    //         }
-
-    //         const updatedDiff = data.diff
-    //         const updatedChangeType = data.change_type
-    //         const updatedCursorPosition = data.cursor_position
-    //         // console.log(updatedCursorPosition);
-
-    //         let updatedContent = editor.value;
-    //         let newContent = "";
-
-    //         if (updatedChangeType.startsWith("insert")) {
-    //             // Insert text at cursor position
-    //             newContent = updatedContent.substring(0, updatedCursorPosition - updatedDiff.length) + updatedDiff + updatedContent.substring(updatedCursorPosition - updatedDiff.length);
-    //         } else if (updatedChangeType.startsWith("delete")) {
-    //             // Remove text from second editor
-    //             newContent = updatedContent.substring(0, updatedCursorPosition - updatedDiff.length) + updatedContent.substring(updatedCursorPosition - updatedDiff.length, updatedContent.length).replace(updatedDiff, "");
-    //         }
-
-    //         // Update the editor content
-    //         editor.value = newContent;
-    //     }
-    // };
+    let lastContent = editor.innerHTML;
 
     socket.onmessage = function(e) {
         const data = JSON.parse(e.data);
 
         if (data.type === 'load_content') {
-            editor.value = data.content;
+            editor.innerHTML = data.content;
+            lastContent = data.content;
         }
 
         if (data.type === 'updated_content') {
@@ -90,72 +51,68 @@
                 return;
             }
 
-            const updatedDiff = data.diff;
-            console.log(updatedDiff);
-            const updatedChangeType = data.change_type;
-            const updatedCursorPosition = data.cursor_position;
-            
-            if (updatedChangeType.startsWith("insert")) {
-                // Insert text at cursor position efficiently
-                editor.setRangeText(updatedDiff, updatedCursorPosition - updatedDiff.length, updatedCursorPosition - updatedDiff.length);
-            } else if (updatedChangeType.startsWith("delete")) {
-                // Remove only the affected part of the text
-                editor.setRangeText("", updatedCursorPosition, updatedCursorPosition + updatedDiff.length);
-            }
+            const newContent = data.diff;
+            editor.innerHTML = newContent;
+            lastContent = newContent;
         }
     };
 
-
-
-    editor.addEventListener("beforeinput", (event) => {
-        lastCursorPosition = editor.selectionStart;
-        lastSelection = editor.value.substring(editor.selectionStart, editor.selectionEnd); // Store selected text
-    });
-
     editor.addEventListener("input", (event) => {
-        const content = editor.value;
-        const cursorPosition = editor.selectionStart;
-        
-        let changeType = event.inputType; // Detect type of input change
-        let diff = "";
+        const content = editor.innerHTML;
+        const changeType = event.inputType;
 
-        if (changeType === "insertText") {
-            // Normal typing
-            diff = content.substring(lastCursorPosition, cursorPosition);
-        } else if (changeType === "insertFromPaste") {
-            // Handle pasting
-            diff = content.substring(lastCursorPosition, cursorPosition);
-        } else if (changeType === "insertLineBreak") {
-            diff = "\n"; // Explicitly capture Enter key
-        } else if (changeType === "deleteContentBackward") {
-            // Handle backspace deletion (single or selection)
-            diff = lastSelection || lastContent.substring(lastCursorPosition - 1, lastCursorPosition);
-        } else if (changeType === "deleteContentForward") {
-            // Handle delete key
-            diff = lastSelection || lastContent.substring(lastCursorPosition, lastCursorPosition + 1);
-        } else if (changeType.includes("delete")) {
-            // Handle other deletions like cutting text
-            diff = lastSelection || lastContent.replace(content, "");
+        // For simplicity, we send full content
+        if (content !== lastContent) {
+            lastContent = content;
+
+            socket.send(JSON.stringify({
+                'type': 'update',
+                'change_type': changeType,
+                'diff': content,
+                'cursor_position': 0, // optional to implement
+                'username': username
+            }));
         }
 
-        // console.log("Change Type:", changeType);
-        console.log("Inserted/Deleted Text:", diff);
-        // console.log("Cursor Position:", cursorPosition);
+        // Handle Tab key
+        if (event.key === "Tab") {
+            event.preventDefault();
 
-        lastContent = content; // Update last content
-        lastSelection = ""; // Reset selection
+            const tabNode = document.createTextNode("\u00A0\u00A0\u00A0\u00A0"); // 4 non-breaking spaces
+            const selection = window.getSelection();
+            const range = selection.getRangeAt(0);
+            range.deleteContents();
+            range.insertNode(tabNode);
 
-        // applyChangesToEditor2(changeType, diff, cursorPosition);
-        socket.send(JSON.stringify({
-            'type': 'update',
-            'change_type': changeType,
-            'diff': diff,
-            'cursor_position': cursorPosition,
-            'username': username
-        }));
+            // Move cursor after inserted tab
+            range.setStartAfter(tabNode);
+            range.setEndAfter(tabNode);
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+
+        // Handle Enter to insert a line break (optional)
+        if (event.key === "Enter") {
+            event.preventDefault();
+
+            const br = document.createElement("br");
+            const selection = window.getSelection();
+            const range = selection.getRangeAt(0);
+            range.deleteContents();
+            range.insertNode(br);
+
+            // Add another <br> if inside an empty line to simulate new paragraph
+            const extraBr = document.createElement("br");
+            range.insertNode(extraBr);
+
+            // Move cursor after <br>
+            range.setStartAfter(extraBr);
+            range.setEndAfter(extraBr);
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
     });
 
     "{% endif %}"
 </script>
-
 {% endblock content %}
